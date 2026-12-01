@@ -1,0 +1,30 @@
+# Dependencies (recreated by `composer install`)
+/vendor/
+/vendor-prefixed/
+/node_modules/
+
+# Build output (bin/build-zip.sh)
+/build/
+*.zip
+
+# Test and lint caches
+/tests/e2e/.data/
+.phpunit.result.cache
+/.phpunit.cache/
+.phpcs-cache
+phpcs.xml
+phpunit.xml
+
+# Logs and local secrets
+*.log
+.env
+.env.*
+/.claude/settings.local.json
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

@@ -1,0 +1,78 @@
+.bguru .bguru-card {
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	padding: 4px 20px 16px;
+	margin: 16px 0;
+	max-width: 1100px;
+}
+.bguru .bguru-grid { max-width: 1100px; }
+.bguru fieldset { margin: 0 0 16px; }
+.bguru legend { font-weight: 600; margin-bottom: 6px; }
+.bguru .bguru-check { display: inline-block; margin: 0 18px 6px 0; }
+.bguru .bguru-muted { color: #8c8f94; }
+.bguru .bguru-hidden { display: none; }
+.bguru .bguru-bar {
+	height: 14px;
+	background: #f0f0f1;
+	border-radius: 7px;
+	overflow: hidden;
+}
+.bguru .bguru-bar-fill {
+	height: 100%;
+	width: 0;
+	background: #2271b1;
+	transition: width 0.6s ease;
+}
+.bguru [data-status="completed"] .bguru-bar-fill { background: #00a32a; }
+.bguru [data-status="failed"] .bguru-bar-fill,
+.bguru [data-status="cancelled"] .bguru-bar-fill { background: #d63638; }
+.bguru .bguru-log {
+	max-height: 260px;
+	overflow: auto;
+	margin: 8px 0 0;
+	padding: 8px 8px 8px 32px;
+	background: #f6f7f7;
+	font: 12px/1.6 Menlo, Consolas, monospace;
+}
+.bguru .bguru-log time { color: #646970; }
+.bguru .bguru-log-warning { color: #996800; }
+.bguru .bguru-log-error { color: #d63638; font-weight: 600; }
+.bguru .bguru-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	align-items: center;
+	margin-bottom: 8px;
+}
+.bguru .bguru-toolbar h2 { margin-right: auto; }
+.bguru .bguru-actions { white-space: nowrap; }
+.bguru .bguru-actions .button { margin-right: 4px; }
+.bguru .bguru-tag {
+	margin-left: 6px;
+	padding: 1px 6px;
+	border-radius: 3px;
+	background: #f0f6fc;
+	color: #2271b1;
+	font-size: 11px;
+}
+.bguru .bguru-ok { color: #00a32a; font-weight: 600; }
+.bguru .bguru-error { color: #d63638; }
+.bguru .bguru-warn { color: #996800; cursor: help; }
+.bguru .bguru-warning {
+	padding: 8px 12px;
+	border-left: 4px solid #dba617;
+	background: #fcf9e8;
+}
+.bguru-dialog {
+	max-width: 520px;
+	border: 1px solid #c3c4c7;
+	border-radius: 4px;
+	padding: 8px 24px 16px;
+}
+.bguru-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.bguru .bguru-env th { width: 200px; }
+@media (max-width: 782px) {
+	.bguru .bguru-card { padding: 4px 12px 12px; }
+	.bguru .bguru-actions { white-space: normal; }
+}

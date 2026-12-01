@@ -1,0 +1,77 @@
+# End-to-end test environment for Backup Guru.
+#   wp70  WordPress 7.0 on PHP 8.2     wp71  WordPress 7.1 on PHP 8.3
+#   wp74  WordPress 7.0 on PHP 7.4 (minimum supported PHP)
+#   s3    LocalStack S3 (multipart rules enforced; set LOCALSTACK_AUTH_TOKEN for
+#         images newer than the pinned community tag)
+#   sftp  OpenSSH SFTP                 ftp   Pure-FTPd with optional TLS
+# Run: tests/e2e/run.sh
+name: bguru-e2e
+
+x-wp: &wp
+  # run.sh stages the plugin into BGURU_STAGE (under ~/.cache), so Docker never needs
+  # access to the project folder itself (macOS blocks ~/Downloads, ~/Documents… by default).
+  volumes:
+    - ${BGURU_STAGE:?run tests/e2e/run.sh}/backup-guru:/var/www/html/wp-content/plugins/backup-guru:ro
+    - ${BGURU_STAGE:?run tests/e2e/run.sh}/mu-plugin.php:/var/www/html/wp-content/mu-plugins/bguru-e2e.php:ro
+  depends_on: [db]
+
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    command: --max_allowed_packet=64M
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-proot"]
+      interval: 3s
+      retries: 40
+
+  wp70:
+    <<: *wp
+    build: { context: ., args: { BASE: "wordpress:7.0-php8.2-apache" } }
+    environment: { WORDPRESS_DB_HOST: db, WORDPRESS_DB_USER: root, WORDPRESS_DB_PASSWORD: root, WORDPRESS_DB_NAME: wp70 }
+    ports: ["8070:80"]
+
+  wp71:
+    <<: *wp
+    build: { context: ., args: { BASE: "wordpress:7.1-php8.3-apache" } }
+    environment: { WORDPRESS_DB_HOST: db, WORDPRESS_DB_USER: root, WORDPRESS_DB_PASSWORD: root, WORDPRESS_DB_NAME: wp71, WORDPRESS_TABLE_PREFIX: "wpx_" }
+    ports: ["8071:80"]
+
+  wp74:
+    <<: *wp
+    build: { context: ., args: { BASE: "php:7.4-apache" } }
+    ports: ["8074:80"]
+
+  s3:
+    # Pinned: localstack/localstack:latest needs an auth token since 2026-03-23;
+    # older tags run without one. Override with LOCALSTACK_IMAGE (+ LOCALSTACK_AUTH_TOKEN).
+    image: ${LOCALSTACK_IMAGE:-localstack/localstack:4.12}
+    environment:
+      SERVICES: s3
+      AWS_DEFAULT_REGION: us-east-1
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:-}
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:4566/_localstack/health"]
+      interval: 3s
+      retries: 60
+
+  sftp:
+    image: atmoz/sftp
+    platform: linux/amd64
+    command: bguru:secret:1001::backups
+
+  ftp:
+    image: stilliard/pure-ftpd
+    platform: linux/amd64
+    environment:
+      PUBLICHOST: ftp
+      FTP_USER_NAME: bguru
+      FTP_USER_PASS: secret
+      FTP_USER_HOME: /home/bguru
+      ADDED_FLAGS: "--tls=1"
+      TLS_CN: ftp
+      TLS_ORG: test
+      TLS_C: US
+      # Fast DSA-style DH parameters (safe-prime generation takes minutes under emulation).
+      TLS_USE_DSAPRAM: "true"

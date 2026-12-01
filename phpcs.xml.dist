@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<ruleset name="Backup Guru">
+	<description>WordPress Coding Standards + PHP 7.4+ / WP 7.0+ compatibility.</description>
+	<file>backup-guru.php</file>
+	<file>uninstall.php</file>
+	<file>src</file>
+	<!-- Standalone installer (no WordPress): checked for PHP 7.4 compatibility only. -->
+	<file>tools</file>
+	<arg name="extensions" value="php"/>
+	<arg value="sp"/>
+	<arg name="colors"/>
+
+	<config name="testVersion" value="7.4-"/>
+	<config name="minimum_wp_version" value="7.0"/>
+	<rule ref="PHPCompatibilityWP"/>
+
+	<rule ref="WordPress">
+		<exclude-pattern>tools/*</exclude-pattern>
+		<!-- PSR-4 class files. -->
+		<exclude name="WordPress.Files.FileName"/>
+		<!-- Direct file I/O is required for streaming multi-GB archives. -->
+		<exclude name="WordPress.WP.AlternativeFunctions"/>
+		<!-- Exception messages are not output. -->
+		<exclude name="WordPress.Security.EscapeOutput.ExceptionNotEscaped"/>
+	</rule>
+	<rule ref="WordPress.WP.I18n">
+		<exclude-pattern>tools/*</exclude-pattern>
+		<properties>
+			<property name="text_domain" type="array"><element value="backup-guru"/></property>
+		</properties>
+	</rule>
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<exclude-pattern>tools/*</exclude-pattern>
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="bguru"/>
+				<element value="BackupGuru"/>
+				<element value="BGURU"/>
+			</property>
+		</properties>
+	</rule>
+</ruleset>
