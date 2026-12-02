@@ -36,6 +36,12 @@ E2E notes:
 
 ## Invariants (break these and backups or restores corrupt)
 
+- **License Guru gate.** `backup-guru.php` boots `Plugin` on `plugins_loaded` only when `license_guru_is_unlocked( 'backup-guru' )` (from the sibling `license-guru` plugin) returns true. Otherwise it shows only a notice. The autoloader and the activation hooks stay at file level. The header has `Requires Plugins: license-guru`. A restore must never lock the plugin partway through:
+  - `SwapTables` keeps License Guru active and keeps its `license_guru_%` options (and sitemeta on multisite).
+  - `RestoreFiles` never replaces License Guru's folder.
+  - `tools/restore-guru.php` installs the License Guru zip before Backup Guru.
+  - The e2e `run.sh` stages it from `../license-guru` (override with `LGURU_SRC`).
+
 - **Jobs are resumable steps.** The step lists are in `BackupService` (`BACKUP_STEPS`, `RESTORE_STEPS`), with metadata in `StepRegistry`.
   - `Step::run()` returns `false` to continue later.
   - All resume state goes in `$job->cursor`.

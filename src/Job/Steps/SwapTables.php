@@ -18,13 +18,19 @@ use BackupGuru\Job\Step;
  * Before the swap it patches the temporary tables:
  *  - copies this plugin's settings, so destinations and schedule survive the restore;
  *  - after a restore from another site, keeps this site's siteurl and home;
- *  - keeps the plugin active;
+ *  - keeps the plugin and License Guru active, with License Guru's settings;
  *  - fixes prefix-dependent option and usermeta keys when the table prefix changed;
  *  - carries over the restoring admin's session tokens.
  * It then swaps every table with one atomic RENAME TABLE, drops the old tables,
  * recreates views, and ends the request so later steps start with fresh caches.
  */
 class SwapTables implements Step {
+
+	// LIKE pattern (escaped `_`) of the live License Guru options kept across a restore.
+	const LICENSE_OPTION_PATTERN = 'license\\_guru\\_%';
+
+	// LIKE patterns of every live option kept across a restore.
+	const KEPT_OPTION_PATTERNS = array( 'bguru\\_%', self::LICENSE_OPTION_PATTERN );
 
 	/**
 	 * {@inheritDoc}
@@ -57,7 +63,14 @@ class SwapTables implements Step {
 			if ( '' !== $old_prefix && $old_prefix !== $new_prefix ) {
 				$this->rename_prefixed_keys( $t['options'], $t['usermeta'], $old_prefix, $new_prefix );
 			}
-			$this->keep_plugin_active( $t['options'], $t['sitemeta'] );
+			// Backup Guru only boots while License Guru is active, so keep both active.
+			$this->keep_plugin_active( plugin_basename( BGURU_FILE ), $t['options'], $t['sitemeta'] );
+			if ( defined( 'LICENSE_GURU_FILE' ) ) {
+				$this->keep_plugin_active( plugin_basename( LICENSE_GURU_FILE ), $t['options'], $t['sitemeta'] );
+			}
+		}
+		if ( $t['sitemeta'] ) {
+			$this->keep_license_network_settings( $t['sitemeta'], isset( $existing[ $new_prefix . 'sitemeta' ] ), $new_prefix );
 		}
 		if ( $t['users'] && $t['usermeta'] ) {
 			$this->keep_admin_session( $job, $t['users'], $t['usermeta'] );
@@ -99,17 +112,35 @@ class SwapTables implements Step {
 	}
 
 	/**
-	 * Replace the restored Backup Guru options with the live ones.
+	 * Replace the restored Backup Guru and License Guru options with the live ones.
 	 *
 	 * @param string $t_opts     Quoted temp options table.
 	 * @param bool   $live_exists Whether the live options table exists.
 	 * @param string $new_prefix Live table prefix.
 	 */
 	private function keep_plugin_settings( $t_opts, $live_exists, $new_prefix ) {
-		$this->exec( "DELETE FROM {$t_opts} WHERE option_name LIKE 'bguru\\_%'" );
+		foreach ( self::KEPT_OPTION_PATTERNS as $like ) {
+			$this->exec( "DELETE FROM {$t_opts} WHERE option_name LIKE '{$like}'" );
+			if ( $live_exists ) {
+				$live_opt = Exporter::quote_id( $new_prefix . 'options' );
+				$this->exec( "INSERT INTO {$t_opts} (option_name, option_value, autoload) SELECT option_name, option_value, autoload FROM {$live_opt} WHERE option_name LIKE '{$like}'" );
+			}
+		}
+	}
+
+	/**
+	 * Multisite: replace the restored License Guru network options with the live ones.
+	 *
+	 * @param string $t_smeta     Quoted temp sitemeta table.
+	 * @param bool   $live_exists Whether the live sitemeta table exists.
+	 * @param string $new_prefix  Live table prefix.
+	 */
+	private function keep_license_network_settings( $t_smeta, $live_exists, $new_prefix ) {
+		$like = self::LICENSE_OPTION_PATTERN;
+		$this->exec( "DELETE FROM {$t_smeta} WHERE meta_key LIKE '{$like}'" );
 		if ( $live_exists ) {
-			$live_opt = Exporter::quote_id( $new_prefix . 'options' );
-			$this->exec( "INSERT INTO {$t_opts} (option_name, option_value, autoload) SELECT option_name, option_value, autoload FROM {$live_opt} WHERE option_name LIKE 'bguru\\_%'" );
+			$live_meta = Exporter::quote_id( $new_prefix . 'sitemeta' );
+			$this->exec( "INSERT INTO {$t_smeta} (site_id, meta_key, meta_value) SELECT site_id, meta_key, meta_value FROM {$live_meta} WHERE meta_key LIKE '{$like}'" );
 		}
 	}
 
@@ -230,14 +261,14 @@ class SwapTables implements Step {
 	}
 
 	/**
-	 * Add this plugin to the restored active plugin lists.
+	 * Add a live plugin to the restored active plugin lists.
 	 *
-	 * @param string      $t_opts  Quoted temp options table.
-	 * @param string|null $t_smeta Quoted temp sitemeta table.
+	 * @param string      $basename Plugin basename.
+	 * @param string      $t_opts   Quoted temp options table.
+	 * @param string|null $t_smeta  Quoted temp sitemeta table.
 	 */
-	private function keep_plugin_active( $t_opts, $t_smeta ) {
+	private function keep_plugin_active( $basename, $t_opts, $t_smeta ) {
 		global $wpdb;
-		$basename = plugin_basename( BGURU_FILE );
 		if ( ! function_exists( 'is_plugin_active_for_network' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}

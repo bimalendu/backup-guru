@@ -18,7 +18,8 @@ use BackupGuru\Maintenance;
  * Works one top-level item at a time (a plugin folder, a theme folder, an uploads
  * year folder). The live item is moved aside to {work}/old, then the staged copy
  * is moved into place. Items that exist on the site but not in the backup are
- * left alone. This plugin's own folder is never replaced while it runs.
+ * left alone. This plugin's own folder, and License Guru's (which Backup Guru
+ * needs to boot), are never replaced while the restore runs.
  */
 class RestoreFiles implements Step {
 
@@ -58,15 +59,18 @@ class RestoreFiles implements Step {
 			);
 		}
 
-		$self  = basename( BGURU_DIR );
+		$keep = array( basename( BGURU_DIR ) => 'Backup Guru' );
+		if ( defined( 'LICENSE_GURU_DIR' ) ) {
+			$keep[ basename( LICENSE_GURU_DIR ) ] = 'License Guru';
+		}
 		$moved = 0; // At least one item per call, however short the budget.
 		while ( ! empty( $job->cursor['queue'] ) ) {
 			if ( $moved++ > 0 && $deadline->passed() ) {
 				break;
 			}
 			list( $folder, $child ) = $job->cursor['queue'][0];
-			if ( 'plugins' === $folder && $self === $child ) {
-				$job->log( 'Skipped restoring Backup Guru itself (it is running the restore).' );
+			if ( 'plugins' === $folder && isset( $keep[ $child ] ) ) {
+				$job->log( sprintf( 'Skipped restoring %s itself (the restore needs it running).', $keep[ $child ] ) );
 			} else {
 				$src                                = $staging . '/' . $folder . '/' . $child;
 				$dst                                = $targets[ $folder ] . '/' . $child;

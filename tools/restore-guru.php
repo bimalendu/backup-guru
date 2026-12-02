@@ -2,8 +2,9 @@
 /**
  * Restore Guru: install WordPress on an empty server and restore a Backup Guru backup.
  *
- * Put this file, the Backup Guru plugin zip (backup-guru-x.y.z.zip) and the
- * backup archive in the empty web root, then open restore-guru.php in a browser.
+ * Put this file, the Backup Guru plugin zip (backup-guru-x.y.z.zip), the
+ * License Guru plugin zip (license-guru-x.y.z.zip) and the backup archive in
+ * the empty web root, then open restore-guru.php in a browser.
  * The form asks for the site URL and the database. The work runs in a
  * background PHP CLI process using WP-CLI, and the page shows its progress:
  *
@@ -11,7 +12,8 @@
  *   2. download WordPress
  *   3. create wp-config.php
  *   4. install WordPress (temporary admin; the backup brings its own users)
- *   5. install and activate Backup Guru from the zip
+ *   5. install and activate License Guru, then Backup Guru, from their zips
+ *      (Backup Guru only runs while License Guru is active)
  *   6. move the archive into Backup Guru's backups folder
  *   7. wp backup-guru restore
  *   8. write .htaccess on Apache, then delete this script and its files
@@ -36,12 +38,13 @@ const RGURU_RANDOM_BYTES  = 12;      // Entropy of the temporary admin name and 
 const RGURU_MAX_DB_NAME   = 64;      // MySQL identifier limit.
 const RGURU_ARCHIVE_RE    = '/\.(zip|tar\.gz|tar\.bz2)(\.bguru)?$/i';
 const RGURU_PLUGIN_RE     = '/^backup-guru(-\d[\w.-]*)?\.zip$/i';
+const RGURU_LICENSE_RE    = '/^license-guru(-\d[\w.-]*)?\.zip$/i';
 const RGURU_STEPS         = array(
 	'wpcli'    => 'Getting WP-CLI',
 	'core'     => 'Downloading WordPress',
 	'config'   => 'Creating wp-config.php',
 	'install'  => 'Installing WordPress',
-	'plugin'   => 'Installing Backup Guru',
+	'plugin'   => 'Installing License Guru and Backup Guru',
 	'archive'  => 'Moving the backup into place',
 	'restore'  => 'Restoring the backup',
 	'finish'   => 'Finishing',
@@ -126,7 +129,7 @@ function rguru_write( $name, array $data ) {
 function rguru_archives() {
 	$out = array();
 	foreach ( (array) scandir( RGURU_ROOT ) as $name ) {
-		if ( is_file( RGURU_ROOT . '/' . $name ) && preg_match( RGURU_ARCHIVE_RE, $name ) && ! preg_match( RGURU_PLUGIN_RE, $name ) ) {
+		if ( is_file( RGURU_ROOT . '/' . $name ) && preg_match( RGURU_ARCHIVE_RE, $name ) && ! preg_match( RGURU_PLUGIN_RE, $name ) && ! preg_match( RGURU_LICENSE_RE, $name ) ) {
 			$out[] = $name;
 		}
 	}
@@ -134,14 +137,15 @@ function rguru_archives() {
 }
 
 /**
- * Backup Guru plugin zips next to this script.
+ * Plugin zips next to this script.
  *
+ * @param string $re File name pattern (RGURU_PLUGIN_RE or RGURU_LICENSE_RE).
  * @return string[] File names.
  */
-function rguru_plugin_zips() {
+function rguru_plugin_zips( $re = RGURU_PLUGIN_RE ) {
 	$out = array();
 	foreach ( (array) scandir( RGURU_ROOT ) as $name ) {
-		if ( is_file( RGURU_ROOT . '/' . $name ) && preg_match( RGURU_PLUGIN_RE, $name ) ) {
+		if ( is_file( RGURU_ROOT . '/' . $name ) && preg_match( $re, $name ) ) {
 			$out[] = $name;
 		}
 	}
@@ -462,11 +466,12 @@ function rguru_step_install( array &$ctx ) {
 }
 
 /**
- * Step: install and activate Backup Guru.
+ * Step: install and activate License Guru, then Backup Guru (which requires it).
  *
  * @param array $ctx Worker context.
  */
 function rguru_step_plugin( array &$ctx ) {
+	rguru_wp( $ctx, array( 'plugin', 'install', $ctx['license'], '--activate', '--force' ) );
 	rguru_wp( $ctx, array( 'plugin', 'install', $ctx['plugin'], '--activate', '--force' ) );
 }
 
@@ -533,13 +538,15 @@ function rguru_step_finish( array &$ctx ) {
 }
 
 /**
- * Delete this script, its working folder and the plugin zip.
+ * Delete this script, its working folder and the plugin zips.
  *
  * @param array $ctx Worker context.
  */
 function rguru_cleanup( array $ctx ) {
-	if ( 0 === strpos( $ctx['plugin'], RGURU_ROOT . '/' ) && is_file( $ctx['plugin'] ) ) {
-		unlink( $ctx['plugin'] );
+	foreach ( array( 'plugin', 'license' ) as $key ) {
+		if ( ! empty( $ctx[ $key ] ) && 0 === strpos( $ctx[ $key ], RGURU_ROOT . '/' ) && is_file( $ctx[ $key ] ) ) {
+			unlink( $ctx[ $key ] );
+		}
 	}
 	rguru_rrmdir( RGURU_WORK );
 	unlink( __FILE__ );
@@ -646,6 +653,7 @@ function rguru_form_defaults() {
 	$host  = isset( $_SERVER['HTTP_HOST'] ) ? (string) $_SERVER['HTTP_HOST'] : 'localhost';
 	$path  = rtrim( str_replace( '\\', '/', dirname( isset( $_SERVER['SCRIPT_NAME'] ) ? (string) $_SERVER['SCRIPT_NAME'] : '/' ) ), '/' );
 	$zips  = rguru_plugin_zips();
+	$lics  = rguru_plugin_zips( RGURU_LICENSE_RE );
 	return array(
 		'url'       => ( $https ? 'https' : 'http' ) . '://' . $host . $path,
 		'db_host'   => 'localhost',
@@ -655,6 +663,7 @@ function rguru_form_defaults() {
 		'db_prefix' => 'wp_',
 		'archive'   => '',
 		'plugin'    => $zips ? end( $zips ) : '',
+		'license'   => $lics ? end( $lics ) : '',
 		'php'       => rguru_find_php(),
 	);
 }
@@ -666,7 +675,7 @@ function rguru_form_defaults() {
  */
 function rguru_posted() {
 	$out = array();
-	foreach ( array( 'url', 'db_host', 'db_name', 'db_user', 'db_pass', 'db_prefix', 'archive', 'plugin', 'php' ) as $key ) {
+	foreach ( array( 'url', 'db_host', 'db_name', 'db_user', 'db_pass', 'db_prefix', 'archive', 'plugin', 'license', 'php' ) as $key ) {
 		$value       = isset( $_POST[ $key ] ) ? (string) $_POST[ $key ] : '';
 		$out[ $key ] = 'db_pass' === $key ? $value : trim( $value );
 	}
@@ -723,7 +732,8 @@ function rguru_start( array $v ) {
 	if ( ! in_array( $v['archive'], rguru_archives(), true ) ) {
 		$errors[] = 'Choose the backup archive.';
 	}
-	$plugin = rguru_plugin_path( $v['plugin'], $errors );
+	$plugin  = rguru_plugin_path( $v['plugin'], 'plugin_upload', RGURU_PLUGIN_RE, 'backup-guru.zip', 'Upload the Backup Guru plugin zip (backup-guru-x.y.z.zip) into this folder, or choose it in the upload field.', $errors );
+	$license = rguru_plugin_path( $v['license'], 'license_upload', RGURU_LICENSE_RE, 'license-guru.zip', 'Upload the License Guru plugin zip (license-guru-x.y.z.zip) into this folder, or choose it in the upload field. Backup Guru needs it.', $errors );
 	if ( null === rguru_php_version( $v['php'] ) ) {
 		$errors[] = 'Enter the path of the command line PHP binary (for example /usr/bin/php).';
 	}
@@ -751,6 +761,7 @@ function rguru_start( array $v ) {
 			'db_prefix' => $v['db_prefix'],
 			'archive'   => $v['archive'],
 			'plugin'    => $plugin,
+			'license'   => $license,
 			'php'       => $v['php'],
 			'server'    => isset( $_SERVER['SERVER_SOFTWARE'] ) ? (string) $_SERVER['SERVER_SOFTWARE'] : '',
 		)
@@ -776,25 +787,29 @@ function rguru_start( array $v ) {
 }
 
 /**
- * Resolve the plugin zip: one next to this script, or an uploaded one.
+ * Resolve a plugin zip: one next to this script, or an uploaded one.
  *
- * @param string   $choice Selected file name.
- * @param string[] $errors Errors (appended to).
+ * @param string   $choice  Selected file name.
+ * @param string   $field   Upload field name.
+ * @param string   $re      File name pattern of the zips next to this script.
+ * @param string   $dest    File name for an uploaded zip in the working folder.
+ * @param string   $missing Error shown when no zip was chosen.
+ * @param string[] $errors  Errors (appended to).
  * @return string Absolute path.
  */
-function rguru_plugin_path( $choice, array &$errors ) {
-	if ( isset( $_FILES['plugin_upload'] ) && UPLOAD_ERR_OK === $_FILES['plugin_upload']['error'] ) {
-		if ( ! preg_match( '/\.zip$/i', (string) $_FILES['plugin_upload']['name'] ) ) {
+function rguru_plugin_path( $choice, $field, $re, $dest, $missing, array &$errors ) {
+	if ( isset( $_FILES[ $field ] ) && UPLOAD_ERR_OK === $_FILES[ $field ]['error'] ) {
+		if ( ! preg_match( '/\.zip$/i', (string) $_FILES[ $field ]['name'] ) ) {
 			$errors[] = 'The uploaded plugin must be a .zip file.';
 			return '';
 		}
 		rguru_make_work_dir();
-		$dest = rguru_file( 'backup-guru.zip' );
-		move_uploaded_file( $_FILES['plugin_upload']['tmp_name'], $dest );
-		return $dest;
+		$path = rguru_file( $dest );
+		move_uploaded_file( $_FILES[ $field ]['tmp_name'], $path );
+		return $path;
 	}
-	if ( ! in_array( $choice, rguru_plugin_zips(), true ) ) {
-		$errors[] = 'Upload the Backup Guru plugin zip (backup-guru-x.y.z.zip) into this folder, or choose it in the upload field.';
+	if ( ! in_array( $choice, rguru_plugin_zips( $re ), true ) ) {
+		$errors[] = $missing;
 		return '';
 	}
 	return RGURU_ROOT . '/' . $choice;
@@ -883,6 +898,10 @@ function rguru_form_html( array $v, array $errors ) {
 	foreach ( rguru_plugin_zips() as $name ) {
 		$plugins .= '<option' . ( $name === $v['plugin'] ? ' selected' : '' ) . '>' . rguru_h( $name ) . '</option>';
 	}
+	$licenses = '';
+	foreach ( rguru_plugin_zips( RGURU_LICENSE_RE ) as $name ) {
+		$licenses .= '<option' . ( $name === $v['license'] ? ' selected' : '' ) . '>' . rguru_h( $name ) . '</option>';
+	}
 	$field = static function ( $name, $label, $type = 'text', $hint = '' ) use ( $v ) {
 		return '<label>' . rguru_h( $label ) . '<input type="' . $type . '" name="' . $name . '" value="' . ( 'password' === $type ? '' : rguru_h( $v[ $name ] ) ) . '"' . ( 'password' === $type ? ' autocomplete="new-password"' : '' ) . '>' . ( $hint ? '<small>' . rguru_h( $hint ) . '</small>' : '' ) . '</label>';
 	};
@@ -899,6 +918,8 @@ function rguru_form_html( array $v, array $errors ) {
 <label>Backup archive<select name="archive">' . $archives . '</select><small>Files in this folder. Upload large backups with FTP or SSH.</small></label>
 <label>Backup Guru plugin<select name="plugin"><option value="">—</option>' . $plugins . '</select></label>
 <label>…or upload the plugin zip<input type="file" name="plugin_upload" accept=".zip"></label>
+<label>License Guru plugin<select name="license"><option value="">—</option>' . $licenses . '</select><small>Backup Guru only runs while License Guru is active.</small></label>
+<label>…or upload the License Guru zip<input type="file" name="license_upload" accept=".zip"></label>
 </fieldset>
 <fieldset><legend>Server</legend>' . $field( 'php', 'Command line PHP', 'text', 'Runs WP-CLI in the background. Detected automatically when possible.' ) . '</fieldset>
 <p><button type="submit">Install WordPress and restore</button></p>

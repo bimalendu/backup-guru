@@ -12,6 +12,7 @@ x-wp: &wp
   # access to the project folder itself (macOS blocks ~/Downloads, ~/Documents… by default).
   volumes:
     - ${BGURU_STAGE:?run tests/e2e/run.sh}/backup-guru:/var/www/html/wp-content/plugins/backup-guru:ro
+    - ${BGURU_STAGE:?run tests/e2e/run.sh}/license-guru:/var/www/html/wp-content/plugins/license-guru:ro
     - ${BGURU_STAGE:?run tests/e2e/run.sh}/mu-plugin.php:/var/www/html/wp-content/mu-plugins/bguru-e2e.php:ro
   depends_on: [db]
 

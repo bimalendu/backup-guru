@@ -22,6 +22,10 @@ SITES=("$@")
 [ ${#SITES[@]} -eq 0 ] && SITES=(wp70 wp71 wp74)
 DC=(docker compose)
 PLUGIN=/var/www/html/wp-content/plugins/backup-guru
+LGURU=/var/www/html/wp-content/plugins/license-guru
+# Backup Guru only boots while License Guru is active (sibling project folder by default).
+LGURU_SRC=${LGURU_SRC:-../../../license-guru}
+[ -f "$LGURU_SRC/license-guru.php" ] || { echo "License Guru not found at $LGURU_SRC (set LGURU_SRC)" >&2; exit 1; }
 
 pass() { printf '\033[32m  ✓ %s\033[0m\n' "$*"; }
 fail() { printf '\033[31m  ✗ %s\033[0m\n' "$*"; exit 1; }
@@ -40,6 +44,8 @@ mkdir -p "$BGURU_STAGE/backup-guru/tests/e2e"
 (cd ../.. && cp -R backup-guru.php uninstall.php readme.txt src assets vendor-prefixed "$BGURU_STAGE/backup-guru/")
 cp setup.php drive.php ../../tools/restore-guru.php "$BGURU_STAGE/backup-guru/tests/e2e/"
 cp mu-plugin.php "$BGURU_STAGE/"
+mkdir -p "$BGURU_STAGE/license-guru"
+(cd "$LGURU_SRC" && cp -R license-guru.php uninstall.php readme.txt includes languages "$BGURU_STAGE/license-guru/")
 chmod -R a+rX "$BGURU_STAGE"
 
 cleanup() {
@@ -94,6 +100,7 @@ install_site() {
 	wp "$site" config set WP_ENVIRONMENT_TYPE local >/dev/null
 	wp "$site" core install --url="http://${site}" --title=E2E --admin_user=admin --admin_password=admin --admin_email=admin@example.com --skip-email >/dev/null
 	[ "$site" = "wp74" ] && wp "$site" theme activate e2e-theme >/dev/null
+	wp "$site" plugin activate license-guru >/dev/null
 	wp "$site" plugin activate backup-guru >/dev/null
 	pass "running $(wp "$site" eval 'echo "WordPress " . get_bloginfo("version") . " on PHP " . PHP_VERSION . ", exts: " . implode(" ", array_filter(["zip","zlib","bz2","ftp"], "extension_loaded"));')"
 	local share="$site"
@@ -296,6 +303,7 @@ if [[ " ${SITES[*]} " == *" wp70 "* && " ${SITES[*]} " == *" wp71 "* ]]; then
 	eq "$(wp wp71 user get admin --field=roles)" "administrator" "roles remapped to new prefix"
 	eq "$(wp wp71 eval 'global $wpdb; echo count((array) $wpdb->get_col("SHOW TABLES LIKE \"wp\\\\_%\""));')" "0" "no tables with the old prefix"
 	wp wp71 plugin is-active backup-guru && pass "Backup Guru active after migration" || fail "plugin inactive after migration"
+	wp wp71 plugin is-active license-guru && pass "License Guru active after migration" || fail "License Guru inactive after migration"
 fi
 
 if [[ " ${SITES[*]} " == *" wp71 "* ]]; then
@@ -306,9 +314,10 @@ if [[ " ${SITES[*]} " == *" wp71 "* ]]; then
 	src=$(wp wp71 eval 'echo BackupGuru\Storage\BackupDir::backups();')
 	sh_in wp71 "mkdir -p $fresh && cp '$src/$id.zip' '$fresh/$id.zip.bguru' && cp $PLUGIN/tests/e2e/restore-guru.php $fresh/"
 	sh_in wp71 "cd $PLUGIN && php -r '\$z = new ZipArchive(); \$z->open(\"$fresh/backup-guru-1.1.0.zip\", ZipArchive::CREATE); foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\".\", FilesystemIterator::SKIP_DOTS)) as \$f) { \$p = substr(\$f->getPathname(), 2); if (preg_match(\"#^(backup-guru\\.php|uninstall\\.php|readme\\.txt|src/|assets/|vendor-prefixed/)#\", \$p)) { \$z->addFile(\$f->getPathname(), \"backup-guru/\" . \$p); } } \$z->close();'"
+	sh_in wp71 "cd $LGURU && php -r '\$z = new ZipArchive(); \$z->open(\"$fresh/license-guru-1.0.0.zip\", ZipArchive::CREATE); foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(\".\", FilesystemIterator::SKIP_DOTS)) as \$f) { \$z->addFile(\$f->getPathname(), \"license-guru/\" . substr(\$f->getPathname(), 2)); } \$z->close();'"
 	form=$(sh_in wp71 "curl -s http://localhost/fresh/restore-guru.php")
 	[[ "$form" == *'name="php" value="/usr/local/bin/php"'* && "$form" == *"$id.zip.bguru"* ]] && pass "form lists the archive and detects the CLI PHP" || fail "installer form: $form"
-	sh_in wp71 "curl -s -o /dev/null --data-urlencode action=start --data-urlencode url=http://wp71/fresh --data-urlencode db_host=db --data-urlencode db_name=fresh --data-urlencode db_user=root --data-urlencode db_pass=root --data-urlencode db_prefix=wpf_ --data-urlencode archive=$id.zip.bguru --data-urlencode plugin=backup-guru-1.1.0.zip --data-urlencode php=/usr/local/bin/php http://localhost/fresh/restore-guru.php"
+	sh_in wp71 "curl -s -o /dev/null --data-urlencode action=start --data-urlencode url=http://wp71/fresh --data-urlencode db_host=db --data-urlencode db_name=fresh --data-urlencode db_user=root --data-urlencode db_pass=root --data-urlencode db_prefix=wpf_ --data-urlencode archive=$id.zip.bguru --data-urlencode plugin=backup-guru-1.1.0.zip --data-urlencode license=license-guru-1.0.0.zip --data-urlencode php=/usr/local/bin/php http://localhost/fresh/restore-guru.php"
 	state=""
 	for _ in $(seq 1 120); do
 		state=$(sh_in wp71 "curl -s -w ' %{http_code}' 'http://localhost/fresh/restore-guru.php?status=1'" | php -r '$r = stream_get_contents(STDIN); $code = substr($r, -3); $d = json_decode(substr($r, 0, -4), true); echo "404" === $code ? "gone" : (($d["state"] ?? "?") . " " . ($d["step"] ?? "") . " " . ($d["message"] ?? ""));')
@@ -322,7 +331,8 @@ if [[ " ${SITES[*]} " == *" wp71 "* ]]; then
 	eq "$(sh_in wp71 "wp --path=$fresh option get siteurl")" "http://wp71/fresh" "installed site has its own URL"
 	eq "$(sh_in wp71 "wp --path=$fresh option get blogname")" "Installer source" "installed site has the backup's content"
 	sh_in wp71 "wp --path=$fresh plugin is-active backup-guru" && pass "Backup Guru active on the installed site" || fail "plugin inactive on installed site"
-	sh_in wp71 "test ! -e $fresh/restore-guru.php && test ! -e $fresh/.restore-guru && test ! -e $fresh/backup-guru-1.1.0.zip && test -f $fresh/.htaccess" && pass "installer files removed, .htaccess written" || fail "installer leftovers"
+	sh_in wp71 "wp --path=$fresh plugin is-active license-guru" && pass "License Guru active on the installed site" || fail "License Guru inactive on installed site"
+	sh_in wp71 "test ! -e $fresh/restore-guru.php && test ! -e $fresh/.restore-guru && test ! -e $fresh/backup-guru-1.1.0.zip && test ! -e $fresh/license-guru-1.0.0.zip && test -f $fresh/.htaccess" && pass "installer files removed, .htaccess written" || fail "installer leftovers"
 fi
 
 step "All end-to-end tests passed"
